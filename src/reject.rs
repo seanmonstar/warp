@@ -455,8 +455,7 @@ impl Rejections {
                     "unhandled custom rejection, returning 500 response: {:?}",
                     e
                 );
-                let body = format!("Unhandled rejection: {:?}", e);
-                let mut res = http::Response::new(Body::from(body));
+                let mut res = http::Response::new(Body::from("Internal Server Error"));
                 *res.status_mut() = self.status();
                 res.headers_mut().insert(
                     CONTENT_TYPE,
@@ -713,8 +712,12 @@ mod tests {
     #[derive(Debug, PartialEq)]
     struct Right;
 
+    #[derive(Debug)]
+    struct Sensitive(#[allow(unused)] &'static str);
+
     impl Reject for Left {}
     impl Reject for Right {}
+    impl Reject for Sensitive {}
 
     #[test]
     fn rejection_status() {
@@ -733,6 +736,16 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unhandled_custom_rejection_hides_debug_output() {
+        let reject = custom(Sensitive("seeded-database-password"));
+        let resp = reject.into_response();
+        let body = response_body_string(resp).await;
+
+        assert_eq!(body, "Internal Server Error");
+        assert!(!body.contains("seeded-database-password"));
+    }
+
+    #[tokio::test]
     async fn combine_rejection_causes_with_some_left_and_none_right() {
         let left = custom(Left);
         let right = not_found();
@@ -740,10 +753,7 @@ mod tests {
         let resp = reject.into_response();
 
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            response_body_string(resp).await,
-            "Unhandled rejection: Left"
-        )
+        assert_eq!(response_body_string(resp).await, "Internal Server Error")
     }
 
     #[tokio::test]
@@ -754,10 +764,7 @@ mod tests {
         let resp = reject.into_response();
 
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            response_body_string(resp).await,
-            "Unhandled rejection: Right"
-        )
+        assert_eq!(response_body_string(resp).await, "Internal Server Error")
     }
 
     #[tokio::test]
@@ -766,10 +773,7 @@ mod tests {
 
         let resp = reject.into_response();
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            response_body_string(resp).await,
-            "Unhandled rejection: Right"
-        );
+        assert_eq!(response_body_string(resp).await, "Internal Server Error");
 
         // There's no real way to determine which is worse, since both are a 500,
         // so pick the first one.
@@ -777,10 +781,7 @@ mod tests {
 
         let resp = reject.into_response();
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            response_body_string(resp).await,
-            "Unhandled rejection: Left"
-        );
+        assert_eq!(response_body_string(resp).await, "Internal Server Error");
 
         // With many rejections, custom still is top priority.
         let reject = not_found()
@@ -791,10 +792,7 @@ mod tests {
 
         let resp = reject.into_response();
         assert_eq!(resp.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(
-            response_body_string(resp).await,
-            "Unhandled rejection: Right"
-        );
+        assert_eq!(response_body_string(resp).await, "Internal Server Error");
     }
 
     async fn response_body_string(resp: crate::reply::Response) -> String {
