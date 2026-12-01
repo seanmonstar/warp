@@ -7,7 +7,7 @@ Welcome to the examples! These show off `warp`'s functionality and explain how t
 To get started, run `examples/hello.rs` with:
 
 ```bash
-> cargo run --example hello
+> cargo run --features server --example hello
 ```
 
 This will start a simple "hello world" service running on your localhost port 3030.
@@ -21,7 +21,9 @@ Hello, World!%
 
 Congratulations, you have just run your first warp service!
 
-You can run other examples with `cargo run --example [example name]`:
+You can run other examples with `cargo run --features server --example [example name]`.
+Some examples need more features, such as `websocket` or `multipart`; the
+`required-features` of each example are listed in `Cargo.toml`.
 
 - [`hello.rs`](./hello.rs) - Just a basic "Hello World" API
 - [`routing.rs`](./routing.rs) - Builds up a more complex set of routes and shows how to combine filters
@@ -58,7 +60,3 @@ Hooray! `warp` also includes built-in support for WebSockets
 ### Debugging
 
 - [`tracing.rs`](./tracing.rs) - Warp has built-in support for rich diagnostics with [`tracing`](https://docs.rs/tracing)!
-
-## Custom HTTP Methods
-
-- [`custom_methods.rs`](./custom_methods.rs) - It is also possible to use Warp with custom HTTP methods.
