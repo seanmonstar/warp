@@ -428,6 +428,13 @@ impl Configured {
 
     fn append_preflight_headers(&self, headers: &mut http::HeaderMap) {
         self.append_common_headers(headers);
+        append_vary(
+            headers,
+            &[
+                "access-control-request-method",
+                "access-control-request-headers",
+            ],
+        );
 
         headers.typed_insert(self.allowed_headers_header.clone());
         headers.typed_insert(self.methods_header.clone());
@@ -438,6 +445,9 @@ impl Configured {
     }
 
     fn append_common_headers(&self, headers: &mut http::HeaderMap) {
+        // The allowed origin is reflected from the request, so caches must
+        // not reuse this response for a different `Origin`.
+        append_vary(headers, &["origin"]);
         if self.cors.credentials {
             headers.insert(
                 header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
@@ -447,6 +457,29 @@ impl Configured {
         if let Some(expose_headers_header) = &self.expose_headers_header {
             headers.typed_insert(expose_headers_header.clone())
         }
+    }
+}
+
+fn append_vary(headers: &mut http::HeaderMap, values: &[&str]) {
+    let mut vary: Vec<String> = headers
+        .get_all(header::VARY)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .map(|value| value.trim().to_ascii_lowercase())
+        .filter(|value| !value.is_empty())
+        .collect();
+
+    if vary.iter().any(|value| value == "*") {
+        return;
+    }
+    for value in values {
+        if !vary.iter().any(|existing| existing == value) {
+            vary.push((*value).to_owned());
+        }
+    }
+    if let Ok(value) = HeaderValue::from_str(&vary.join(", ")) {
+        headers.insert(header::VARY, value);
     }
 }
 
