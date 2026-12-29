@@ -375,7 +375,7 @@ fn bytes_range(range: Option<Range>, max_len: u64) -> Result<(u64, u64), BadRang
             let start = match start {
                 Bound::Unbounded => 0,
                 Bound::Included(s) => s,
-                Bound::Excluded(s) => s + 1,
+                Bound::Excluded(s) => s.checked_add(1).ok_or(BadRange)?,
             };
 
             let end = match end {
@@ -385,7 +385,7 @@ fn bytes_range(range: Option<Range>, max_len: u64) -> Result<(u64, u64), BadRang
                     if s == max_len {
                         s
                     } else {
-                        s + 1
+                        s.checked_add(1).ok_or(BadRange)?
                     }
                 }
                 Bound::Excluded(s) => s,
@@ -535,5 +535,19 @@ mod tests {
         super::reserve_at_least(&mut buf, cap);
         assert_eq!(buf.len(), 0);
         assert_eq!(buf.capacity(), cap);
+    }
+
+    #[test]
+    fn test_bytes_range_inclusive_u64_max() {
+        let range = headers::Range::bytes(0..=u64::MAX).unwrap();
+        let res = super::bytes_range(Some(range), 100);
+        assert!(res.is_err());
+    }
+
+    #[test]
+    fn test_bytes_range_inclusive_end_at_max_len() {
+        let range = headers::Range::bytes(0..=99).unwrap();
+        let res = super::bytes_range(Some(range), 100);
+        assert_eq!(res.ok(), Some((0, 100)));
     }
 }
