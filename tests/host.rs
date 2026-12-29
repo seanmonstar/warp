@@ -51,7 +51,7 @@ async fn exact() {
 
     // bad host header - invalid chars
     let req = warp::test::request()
-        .header("host", "😭")
+        .header("host", "😭".as_bytes())
         .path("http://known.com/about-us");
     assert!(req
         .filter(&filter)
