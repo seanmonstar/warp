@@ -375,7 +375,7 @@ fn bytes_range(range: Option<Range>, max_len: u64) -> Result<(u64, u64), BadRang
             let start = match start {
                 Bound::Unbounded => 0,
                 Bound::Included(s) => s,
-                Bound::Excluded(s) => s + 1,
+                Bound::Excluded(s) => s.saturating_add(1),
             };
 
             let end = match end {
@@ -385,7 +385,9 @@ fn bytes_range(range: Option<Range>, max_len: u64) -> Result<(u64, u64), BadRang
                     if s == max_len {
                         s
                     } else {
-                        s + 1
+                        // Saturate instead of overflowing on u64::MAX;
+                        // the bound check below then rejects the range.
+                        s.saturating_add(1)
                     }
                 }
                 Bound::Excluded(s) => s,
@@ -522,6 +524,12 @@ mod tests {
         sanitize_path(base, "/../foo.html").expect_err("dot dot");
 
         sanitize_path(base, "/C:\\/foo.html").expect_err("C:\\");
+    }
+
+    #[test]
+    fn test_bytes_range_u64_max_end() {
+        let range = headers::Range::bytes(0..=u64::MAX).unwrap();
+        assert!(super::bytes_range(Some(range), 100).is_err());
     }
 
     #[test]
