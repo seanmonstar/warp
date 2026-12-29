@@ -375,15 +375,15 @@ fn bytes_range(range: Option<Range>, max_len: u64) -> Result<(u64, u64), BadRang
             let start = match start {
                 Bound::Unbounded => 0,
                 Bound::Included(s) => s,
-                Bound::Excluded(s) => s + 1,
+                Bound::Excluded(s) => s.saturating_add(1),
             };
 
             let end = match end {
                 Bound::Unbounded => max_len,
                 Bound::Included(s) => {
-                    // For the special case where s == the file size
-                    if s == max_len {
-                        s
+                    // Clamp to EOF before converting the inclusive end to an exclusive offset.
+                    if s >= max_len {
+                        max_len
                     } else {
                         s + 1
                     }

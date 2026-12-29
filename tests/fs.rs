@@ -206,18 +206,20 @@ async fn byte_ranges() {
     assert_eq!(res.headers().get("content-length"), None);
     assert_eq!(res.body(), "");
 
-    // out of range
-    let res = warp::test::request()
-        .header("range", "bytes=100-100000")
-        .reply(&file)
-        .await;
-    assert_eq!(res.status(), 416);
-    assert_eq!(
-        res.headers()["content-range"],
-        format!("bytes */{}", contents.len())
-    );
-    assert_eq!(res.headers().get("content-length"), None);
-    assert_eq!(res.body(), "");
+    // A range starting at or beyond EOF is unsatisfiable.
+    for start in [contents.len(), contents.len() + 1] {
+        let res = warp::test::request()
+            .header("range", format!("bytes={}-", start))
+            .reply(&file)
+            .await;
+        assert_eq!(res.status(), 416);
+        assert_eq!(
+            res.headers()["content-range"],
+            format!("bytes */{}", contents.len())
+        );
+        assert_eq!(res.headers().get("content-length"), None);
+        assert_eq!(res.body(), "");
+    }
 
     // if-range too old
     let res = warp::test::request()
@@ -231,41 +233,24 @@ async fn byte_ranges() {
 }
 
 #[tokio::test]
-async fn byte_ranges_with_excluded_file_size() {
+async fn byte_ranges_ending_at_or_past_last_byte() {
     let _ = pretty_env_logger::try_init();
 
     let contents = fs::read("README.md").expect("fs::read README.md");
     let file = warp::fs::file("README.md");
 
-    // range including end of file (non-inclusive result)
-    let res = warp::test::request()
-        .header("range", format!("bytes=100-{}", contents.len()))
-        .reply(&file)
-        .await;
-    assert_eq!(res.status(), 206);
-    assert_eq!(
-        res.headers()["content-range"],
-        format!("bytes 100-{}/{}", contents.len() - 1, contents.len())
-    );
-    assert_eq!(
-        res.headers()["content-length"],
-        format!("{}", contents.len() - 100)
-    );
-    assert_eq!(res.body(), &contents[100..=contents.len() - 1]);
-
-    // range with 1 byte to end yields same result as above. (inclusive result)
-    let res = warp::test::request()
-        .header("range", format!("bytes=100-{}", contents.len() - 1))
-        .reply(&file)
-        .await;
-    assert_eq!(res.status(), 206);
-    assert_eq!(
-        res.headers()["content-range"],
-        format!("bytes 100-{}/{}", contents.len() - 1, contents.len())
-    );
-    assert_eq!(
-        res.headers()["content-length"],
-        format!("{}", contents.len() - 100)
-    );
-    assert_eq!(res.body(), &contents[100..=contents.len() - 1]);
+    let len = contents.len() as u64;
+    for end in [len - 1, len, len + 1, u64::MAX] {
+        let res = warp::test::request()
+            .header("range", format!("bytes=100-{}", end))
+            .reply(&file)
+            .await;
+        assert_eq!(res.status(), 206);
+        assert_eq!(
+            res.headers()["content-range"],
+            format!("bytes 100-{}/{}", len - 1, len)
+        );
+        assert_eq!(res.headers()["content-length"], (len - 100).to_string());
+        assert_eq!(res.body(), &contents[100..]);
+    }
 }
