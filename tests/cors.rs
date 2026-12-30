@@ -196,3 +196,43 @@ async fn notcors() {
 
     assert_eq!(res.status(), 200);
 }
+
+#[tokio::test]
+async fn vary_header() {
+    let cors = warp::cors()
+        .allow_any_origin()
+        .allow_headers(vec!["x-foo"])
+        .allow_methods(&[Method::GET]);
+    let route = warp::any()
+        .map(|| warp::reply::with_header(warp::reply(), "vary", "accept-encoding"))
+        .with(cors);
+
+    let res = warp::test::request()
+        .method("GET")
+        .header("origin", "https://warp.rs")
+        .reply(&route)
+        .await;
+    assert_eq!(res.status(), 200);
+    let vary = res.headers()["vary"].to_str().unwrap().to_ascii_lowercase();
+    assert!(vary.contains("accept-encoding"), "vary: {vary}");
+    assert!(vary.contains("origin"), "vary: {vary}");
+
+    let res = warp::test::request()
+        .method("OPTIONS")
+        .header("origin", "https://warp.rs")
+        .header("access-control-request-method", "GET")
+        .header("access-control-request-headers", "x-foo")
+        .reply(&route)
+        .await;
+    assert_eq!(res.status(), 200);
+    let vary = res.headers()["vary"].to_str().unwrap().to_ascii_lowercase();
+    assert!(vary.contains("origin"), "vary: {vary}");
+    assert!(
+        vary.contains("access-control-request-method"),
+        "vary: {vary}"
+    );
+    assert!(
+        vary.contains("access-control-request-headers"),
+        "vary: {vary}"
+    );
+}
