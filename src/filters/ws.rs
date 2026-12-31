@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 
 use bytes::Bytes;
@@ -61,7 +62,7 @@ pub fn ws() -> impl Filter<Extract = One<Ws>, Error = Rejection> + Copy {
         .and(header::header2::<SecWebsocketKey>())
         .and(on_upgrade())
         .map(
-            move |key: SecWebsocketKey, on_upgrade: Option<OnUpgrade>| Ws {
+            move |key: SecWebsocketKey, on_upgrade: Option<PendingUpgrade>| Ws {
                 config: None,
                 key,
                 on_upgrade,
@@ -73,7 +74,7 @@ pub fn ws() -> impl Filter<Extract = One<Ws>, Error = Rejection> + Copy {
 pub struct Ws {
     config: Option<WebSocketConfig>,
     key: SecWebsocketKey,
-    on_upgrade: Option<OnUpgrade>,
+    on_upgrade: Option<PendingUpgrade>,
 }
 
 impl Ws {
@@ -146,7 +147,7 @@ where
     U: Future<Output = ()> + Send + 'static,
 {
     fn into_response(self) -> Response {
-        if let Some(on_upgrade) = self.ws.on_upgrade {
+        if let Some(on_upgrade) = self.ws.on_upgrade.and_then(|pending| pending.take()) {
             let on_upgrade_cb = self.on_upgrade;
             let config = self.ws.config;
             let fut = on_upgrade
@@ -178,9 +179,28 @@ where
     }
 }
 
-// Extracts OnUpgrade state from the route.
-fn on_upgrade() -> impl Filter<Extract = (Option<OnUpgrade>,), Error = Rejection> + Copy {
-    filter_fn_one(|route| future::ready(Ok(route.extensions_mut().remove::<OnUpgrade>())))
+/// The upgrade state of a request, shared by every `ws()` filter that sees it.
+///
+/// Only the first reply to take it can finish the upgrade.
+#[derive(Clone)]
+struct PendingUpgrade(Arc<Mutex<Option<OnUpgrade>>>);
+
+impl PendingUpgrade {
+    fn take(&self) -> Option<OnUpgrade> {
+        self.0.lock().unwrap().take()
+    }
+}
+
+// Extracts the upgrade state from the route, leaving a handle to it in place so
+// that another `ws()` filter can still upgrade if this one is later rejected.
+fn on_upgrade() -> impl Filter<Extract = (Option<PendingUpgrade>,), Error = Rejection> + Copy {
+    filter_fn_one(|route| {
+        let extensions = route.extensions_mut();
+        if let Some(on_upgrade) = extensions.remove::<OnUpgrade>() {
+            extensions.insert(PendingUpgrade(Arc::new(Mutex::new(Some(on_upgrade)))));
+        }
+        future::ready(Ok(extensions.get::<PendingUpgrade>().cloned()))
+    })
 }
 
 /// A websocket `Stream` and `Sink`, provided to `ws` filters.
