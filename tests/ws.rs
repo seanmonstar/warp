@@ -274,6 +274,26 @@ async fn ws_with_query() {
         .expect("handshake");
 }
 
+#[tokio::test]
+async fn upgrade_after_rejected_ws_route() {
+    let _ = pretty_env_logger::try_init();
+
+    let first = warp::ws()
+        .and(warp::path("first"))
+        .map(|ws: warp::ws::Ws| ws.on_upgrade(|_| async {}));
+    let second = ws_echo().and(warp::path("second"));
+
+    let mut client = warp::test::ws()
+        .path("/second")
+        .handshake(first.or(second))
+        .await
+        .expect("handshake");
+
+    client.send_text("hello warp").await;
+    let msg = client.recv().await.expect("recv");
+    assert_eq!(msg.to_str(), Ok("hello warp"));
+}
+
 // Websocket filter that echoes all messages back.
 fn ws_echo() -> impl Filter<Extract = (impl warp::Reply,), Error = warp::Rejection> + Copy {
     warp::ws().map(|ws: warp::ws::Ws| {
