@@ -7,7 +7,8 @@
 //! # Testing Filters
 //!
 //! It's easy to test filters, especially if smaller filters are used to build
-//! up your full set. Consider these example filters:
+//! up your full set. The following example tests both the value extracted by
+//! a filter and the response produced by a filter that returns a [`Reply`].
 //!
 //! ```
 //! use warp::Filter;
@@ -27,15 +28,8 @@
 //!             format!("Sum = {}", z)
 //!         })
 //! }
-//! ```
 //!
-//! We can test some requests against the `sum` filter like this:
-//!
-//! ```
-//! # use warp::Filter;
-//! #[tokio::test]
 //! async fn test_sum() {
-//! #    let sum = || warp::any().map(|| 3);
 //!     let filter = sum();
 //!
 //!     // Execute `sum` and get the `Extract` back.
@@ -46,41 +40,42 @@
 //!         .unwrap();
 //!     assert_eq!(value, 3);
 //!
-//!     // Or simply test if a request matches (doesn't reject).
+//!     // A negative number does not match a `u32` path parameter.
 //!     assert!(
-//!         warp::test::request()
+//!         !warp::test::request()
 //!             .path("/1/-5")
 //!             .matches(&filter)
 //!             .await
 //!     );
 //! }
-//! ```
 //!
-//! If the filter returns something that implements `Reply`, and thus can be
-//! turned into a response sent back to the client, we can test what exact
-//! response is returned. The `math` filter uses the `sum` filter, but returns
-//! a `String` that can be turned into a response.
-//!
-//! ```
-//! # use warp::Filter;
-//! #[test]
-//! fn test_math() {
-//! #    let math = || warp::any().map(warp::reply);
+//! async fn test_math() {
 //!     let filter = math();
 //!
 //!     let res = warp::test::request()
 //!         .path("/1/2")
-//!         .reply(&filter);
+//!         .reply(&filter)
+//!         .await;
 //!     assert_eq!(res.status(), 405, "GET is not allowed");
 //!
 //!     let res = warp::test::request()
 //!         .method("POST")
 //!         .path("/1/2")
-//!         .reply(&filter);
+//!         .reply(&filter)
+//!         .await;
 //!     assert_eq!(res.status(), 200);
-//!     assert_eq!(res.body(), "Sum is 3");
+//!     assert_eq!(res.body(), "Sum = 3");
 //! }
+//!
+//! # #[tokio::main]
+//! # async fn main() {
+//! #     test_sum().await;
+//! #     test_math().await;
+//! # }
 //! ```
+//!
+//! In your own test suite, annotate each async test function with
+//! `#[tokio::test]` to run it.
 use std::convert::TryFrom;
 use std::error::Error as StdError;
 use std::fmt;
